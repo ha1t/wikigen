@@ -552,18 +552,39 @@ func generateWiki(claudePath, model string, projectName string, repos []string, 
 	}
 	result.OutputDir = wikiDir
 
-	// Step 1: Determine wiki structure
-	progress.set(projectName, "📋 structure...")
+	// Step 1: Determine wiki structure (with retry)
+	var pages []WikiPage
+	var structureContent string
+	maxRetries := 3
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		if attempt > 1 {
+			progress.set(projectName, fmt.Sprintf("📋 structure... (retry %d/%d)", attempt, maxRetries))
+		} else {
+			progress.set(projectName, "📋 structure...")
+		}
 
-	structureContent, err := claudeCall(claudePath, model, repoDirs, xmlSystemPrompt, structurePrompt(projectName, repos, language), wikiDir)
-	if err != nil {
-		return result, fmt.Errorf("structure: %w", err)
+		var err error
+		structureContent, err = claudeCall(claudePath, model, repoDirs, xmlSystemPrompt, structurePrompt(projectName, repos, language), wikiDir)
+		if err != nil {
+			if attempt == maxRetries {
+				return result, fmt.Errorf("structure: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "\n[%s] ⚠️  structure attempt %d failed: %v, retrying...\n", projectName, attempt, err)
+			continue
+		}
+		structureContent = cleanXMLResponse(structureContent)
+
+		pages = parsePages(structureContent)
+		if len(pages) > 0 {
+			break
+		}
+		fmt.Fprintf(os.Stderr, "\n[%s] ⚠️  structure attempt %d: no pages found in response (%d bytes), retrying...\n", projectName, attempt, len(structureContent))
+		// Dump failed response for debugging
+		debugFile := filepath.Join(wikiDir, fmt.Sprintf("_debug_structure_attempt%d.txt", attempt))
+		os.WriteFile(debugFile, []byte(structureContent), 0644)
 	}
-	structureContent = cleanXMLResponse(structureContent)
-
-	pages := parsePages(structureContent)
 	if len(pages) == 0 {
-		return result, fmt.Errorf("no pages found in structure")
+		return result, fmt.Errorf("no pages found in structure after %d attempts", maxRetries)
 	}
 	// structure determined — progress display handles this
 	result.TotalPages = len(pages)
