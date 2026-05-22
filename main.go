@@ -1009,7 +1009,7 @@ func main() {
 		if flag.NArg() > 0 {
 			projectName = flag.Arg(0)
 		}
-		tasks = append(tasks, task{name: projectName, repos: []string{projectName}})
+		tasks = append(tasks, task{name: projectName, repos: nil})
 	}
 	for _, entry := range standalone {
 		name := entry.Repo
